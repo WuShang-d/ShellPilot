@@ -111,12 +111,23 @@ silently offers no suggestions. To enable model-backed prediction, create
 type = "openai"                          # any OpenAI-compatible endpoint
 base_url = "https://api.openai.com/v1"
 model = "gpt-4o-mini"
+# Recent commands may contain sensitive data, so remote sending is opt-in:
+include_recent_commands = false
 # Prefer not to store the key in the file; set it in the environment instead:
 # export SHELLPILOT_API_KEY=...
+
+[feedback]
+# Local aggregate counts only; disabled by default. No commands/cwd/prompts are stored.
+enabled = false
+# path = "/custom/path/feedback.json" # optional
 ```
 
 The API key can also come from `SHELLPILOT_API_KEY`, which overrides the file.
 Point `base_url` at a local server (Ollama, LM Studio, vLLM) for fully local use.
+Project context is bounded to marker names in the current directory (`go.mod`,
+`package.json`, `.git`, etc.); ShellPilot does not read those files. If recent
+commands are enabled, common credential-shaped commands are dropped before the
+provider call, but this is a conservative filter, not a DLP guarantee.
 
 Then enable the adapter by adding this to `~/.zshrc`:
 
@@ -126,17 +137,31 @@ source /path/to/ShellPilot/adapter/zsh/shellpilot.zsh
 ```
 
 Keys: `Ctrl-F` or `Right arrow` accepts a suggestion at end of line; `Ctrl-X
-Ctrl-S` toggles suggestions on/off.
+Ctrl-S` toggles suggestions on/off. Input is debounced for 150ms by default;
+set `SHELLPILOT_DEBOUNCE_SECONDS` before sourcing the adapter to tune it.
+
+When local feedback is enabled, inspect it with:
+
+```bash
+./bin/shellpilot --stats
+```
+
+Acceptance rate uses only suggestions that the adapter explicitly resolved as
+accepted or ignored; no-data latency is reported as `n/a`, not as zero.
 
 ## What the MVP does and does not do
 
 **Does** (today):
 
-- Capture cwd, current buffer, last command, last exit status.
+- Capture cwd, current buffer, last command/exit status, current-session recent
+  commands, and bounded project marker names.
+- Send structured JSON context with explicit untrusted-data boundaries; recent
+  commands are remote-provider opt-in and credential-shaped entries are dropped.
 - Layer a local rule (`git` → `status`) with an LLM provider behind it.
-- Show inline gray suggestions (colored via `region_highlight`, truncated to
-  leave room for `RPROMPT`) with no keypress; accept/ignore, cancel stale
-  requests, and re-ask so a suggestion converges after you stop typing.
+- Debounce typing bursts before starting the client, then show inline gray
+  suggestions (colored via `region_highlight`, truncated for `RPROMPT`) with no
+  keypress; accept/ignore and cancel stale requests.
+- Optionally keep aggregate-only local acceptance and latency feedback.
 - Run fully with no model configured, and degrade to a plain shell on any error.
 
 **Known limitation:** enabling ShellPilot alongside another inline-suggestion
@@ -144,8 +169,9 @@ plugin (zsh-autosuggestions, zsh-autocomplete) is not yet safe — all three wri
 `POSTDISPLAY` and wrap widgets, and which wins depends on load order. Don't run
 them together yet.
 
-**Verified so far:** unit tests for the engine, daemon, provider, and config;
-the model round-trip through a mock OpenAI-compatible server
+**Verified so far:** unit tests for config, project/safety filters, feedback,
+engine, daemon, and provider; the context/model/feedback round-trip through a
+mock OpenAI-compatible server
 (`scripts/mock-provider-smoke.py`); and the Zsh adapter end to end in a real PTY
 (`scripts/pty-smoke.py`) — a paused line gets a suggestion with no keypress,
 rapid typing then pausing converges, and `Ctrl-F` inserts the suggestion.

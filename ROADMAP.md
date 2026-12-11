@@ -48,6 +48,12 @@ zsh-autosuggestions / zsh-autocomplete is not handled yet (all three write
 command it guesses is right often enough to be useful. Nothing else matters
 until this is answered with real usage.
 
+**Current status (2026-12-11):** the measurable plumbing is implemented and
+verified: structured JSON context, bounded project markers, opt-in filtered
+recent commands, 150ms cancelable debounce, and opt-in aggregate-only feedback.
+The phase remains **in progress** until a week of real use supplies acceptance
+and latency data. No new local rules will be added before that evidence exists.
+
 **Work:**
 
 - Improve the model prompt and context (cwd, project type signals, recent

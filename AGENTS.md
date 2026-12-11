@@ -60,6 +60,9 @@ internal/protocol/   wire format (one JSON line per connection)
 internal/daemon/     Unix-socket server, request lifecycle
 internal/predict/    rules-first, provider-second prediction engine
 internal/provider/   model seam: interface + OpenAI-compatible impl
+internal/project/    bounded project-marker detection (names only)
+internal/safety/     command-context credential filtering
+internal/feedback/   opt-in aggregate-only local metrics
 internal/config/     TOML config loading
 adapter/zsh/         the Zsh adapter (source from .zshrc)
 docs/                decisions, research notes

@@ -108,6 +108,42 @@
 
 **代价**：每个 adapter 都要自己实现快照比对。等第二个 adapter 落地、若确实重复且易错，再评估把版本号移进协议（届时记录新决策）。
 
+## D9. 在 adapter 做 150ms 可取消防抖
+
+**问题**：初始骨架每次 buffer 变化都会立即启动客户端；快速输入会产生一串必然过期的本地进程和模型请求。
+
+**方案**：每次输入变化启动一个只做 `sleep 0.15` 的轻量进程替换，先把子进程 PID 交给 adapter；新按键关闭 fd 并杀掉旧子进程。只有安静期后仍存活的最后一个计时器才启动 `shellpilot` 客户端。可用 `SHELLPILOT_DEBOUNCE_SECONDS` 调整。
+
+**理由**：防抖必须发生在 Go 客户端启动之前，否则虽然 daemon 能取消模型，仍要付每键一次 Go runtime 启动成本。实现沿用 zsh-autosuggestions 的「进程替换 + PID + zle -F」已验证路径，不引入常驻计时器或新依赖。
+
+**代价**：每键仍有一个很轻的 zsh fork；PID 行需要一次立即返回的本地 read。二者都不做网络或磁盘工作。
+
+**验证**：`scripts/pty-smoke.py` 对两次输入 burst 断言恰好只有两次客户端调用，同时保留停手显示、stale 丢弃和接受行为。
+
+## D10. 上下文只做有界标志；最近命令显式 opt-in
+
+**问题**：模型需要项目与近期操作才能减少泛化答案，但命令历史可能含 token/密码，读取项目文件也会扩大隐私面和 prompt injection 面。
+
+**方案**：daemon 只 `stat` 当前目录内固定白名单标志（如 `go.mod`、`package.json`、`.git`），不读取内容、不递归。adapter 保留当前会话最近 5 条命令；OpenAI-compatible provider 默认不发送它们，只有 `include_recent_commands = true` 才发送。无论是否开启，命中常见 credential 形状的 last/recent command 整条丢弃。
+
+**理由**：文件名信号足以告诉模型项目类型，成本和泄漏面都有限；最近命令的质量收益值得实现，但远程发送必须由用户明确选择。整条丢弃比尝试局部遮盖更不容易漏 secret。
+
+**代价**：敏感模式检测只是保守防线，不是 DLP；用户开启最近命令后仍应理解命令文本会发送到所配置的 provider。
+
+**验证**：单测覆盖项目标志、credential 过滤和默认不发送；mock-provider smoke 检查结构化 JSON 中只有启用后的最近命令和 `go.mod` 文件名。
+
+## D11. 反馈默认关闭，只持久化聚合数字
+
+**问题**：第一阶段的关键结论必须来自真实接受率与延迟，而不是主观感觉；但记录命令正文或 prompt 会违反隐私目标。
+
+**方案**：可选 `[feedback] enabled = true`。daemon 只保存显示/接受/忽略计数、rule/LLM 来源计数和固定延迟桶；不保存命令、cwd、请求 ID、prompt 或模型输出。结果由 adapter 附在下一预测请求上，不在 ZLE widget 里另起进程；只有 client 的显式 wire ack 才清除待发送结果，daemon 暂时不可用时会随下一请求重试。每会话单调 sequence 水位拒绝晚到旧请求；持久化先写临时快照再提交内存状态，失败仍可重试。`shellpilot --stats` 查看聚合。
+
+**理由**：这是回答「用户会不会保留它」所需的最小证据。一个 0600 权限的 JSON 文件足够，不引入 SQLite。
+
+**代价**：shell 在最后一次反馈发出前退出，会留下一个内存中的 unresolved candidate（daemon 重启即丢弃）；持久化统计只把 adapter 明确确认已显示且 accepted/ignored 的建议纳入接受率。
+
+**验证**：store/daemon 测试覆盖幂等与持久化；mock smoke 验证一 accept、一 ignore，并断言反馈文件不含命令或 cwd。
+
 ## 待定问题（不在此阶段决定）
 
 - 自然语言转命令的触发方式与交互（快捷键 vs 前缀），需要真实试用后定。

@@ -160,7 +160,14 @@ See [ROADMAP.md](ROADMAP.md) for the phased plan and acceptance criteria.
 - [ROADMAP.md](ROADMAP.md) — phases, acceptance criteria, current boundaries
 - [docs/DECISIONS.md](docs/DECISIONS.md) — design decisions and their rationale
 - [docs/research/zle-feasibility-experiment.md](docs/research/zle-feasibility-experiment.md)
-  — first-hand verification of the Zsh async inline mechanism
+  — first-hand verification of the Zsh async inline mechanism, including the
+  two bugs that only a real PTY exposed
+- [docs/research/open-source-survey.md](docs/research/open-source-survey.md)
+  — what zsh-autosuggestions, Atuin, Carapace, thefuck, Warp and others teach,
+  and under which licenses
+- [docs/research/cross-shell-analysis.md](docs/research/cross-shell-analysis.md)
+  — what each of zsh/bash/fish/powershell can actually do inline, and where the
+  core/adapter line falls
 - [AGENTS.md](AGENTS.md) — working rules for contributors (human or AI)
 
 ## License

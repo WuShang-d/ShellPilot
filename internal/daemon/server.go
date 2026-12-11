@@ -21,14 +21,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/WuShang-d/ShellPilot/internal/feedback"
 	"github.com/WuShang-d/ShellPilot/internal/predict"
 	"github.com/WuShang-d/ShellPilot/internal/protocol"
 )
 
 // Server is the long-running core process.
 type Server struct {
-	Engine *predict.Engine
-	Log    *log.Logger
+	Engine   *predict.Engine
+	Feedback *feedback.Store // nil when local feedback is disabled
+	Log      *log.Logger
 	// RequestTimeout bounds how long a single connection may take end to end.
 	// It is a backstop; the engine has its own, shorter model deadline.
 	RequestTimeout time.Duration
@@ -115,6 +117,12 @@ func (s *Server) handle(conn net.Conn) {
 	case protocol.KindPing:
 		s.writeJSON(conn, protocol.Response{ID: req.ID, Kind: protocol.KindPing})
 	case protocol.KindPredict:
+		if s.Feedback != nil {
+			if err := s.Feedback.Resolve(req.SessionID, req.PreviousSuggestionID, req.PreviousOutcome); err != nil {
+				s.Log.Printf("feedback resolve: %v", err)
+			}
+		}
+
 		// The adapter cancels a prediction by closing the connection (it does
 		// this whenever the typed line changes). Watching for EOF here lets us
 		// cancel the upstream model call too, so a discarded prediction is not
@@ -128,11 +136,36 @@ func (s *Server) handle(conn net.Conn) {
 			}
 		}()
 
+		started := time.Now()
 		resp := s.Engine.Suggest(predictCtx, req)
+		latency := time.Since(started)
 		cancelPredict()
 		resp.ID = req.ID
 		resp.Kind = protocol.KindPredict
-		s.writeJSON(conn, resp)
+		// Register before writing so an immediate next request cannot race its
+		// accepted/ignored outcome ahead of this candidate. Counts remain unchanged
+		// until the adapter explicitly resolves it.
+		if s.Feedback != nil && resp.Suggestion != "" {
+			s.Feedback.RecordCandidate(req.SessionID, req.ID, req.Sequence, resp.Source, latency)
+		}
+		if err := s.writeJSON(conn, resp); err != nil && s.Feedback != nil {
+			s.Feedback.DiscardCandidate(req.SessionID, req.ID, req.Sequence)
+		}
+	case protocol.KindStats:
+		stats := protocol.FeedbackStats{Enabled: s.Feedback != nil}
+		if s.Feedback != nil {
+			snapshot, latency, unresolved := s.Feedback.Snapshot()
+			stats.Shown = snapshot.Shown
+			stats.Accepted = snapshot.Accepted
+			stats.Ignored = snapshot.Ignored
+			stats.Unresolved = unresolved
+			stats.RuleShown = snapshot.RuleShown
+			stats.LLMShown = snapshot.LLMShown
+			stats.LatencySamples = latency.Samples
+			stats.MedianLatencyMS = latency.BoundMS
+			stats.MedianLatencyOverflow = latency.Overflow
+		}
+		s.writeJSON(conn, protocol.Response{ID: req.ID, Kind: protocol.KindStats, Stats: &stats})
 	default:
 		s.writeError(conn, req.ID, fmt.Errorf("unknown kind %q", req.Kind))
 	}
@@ -147,10 +180,12 @@ func readLine(r io.Reader) ([]byte, error) {
 	return line, nil
 }
 
-func (s *Server) writeJSON(w io.Writer, resp protocol.Response) {
+func (s *Server) writeJSON(w io.Writer, resp protocol.Response) error {
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		s.Log.Printf("write: %v", err)
+		return err
 	}
+	return nil
 }
 
 func (s *Server) writeError(w io.Writer, id string, err error) {

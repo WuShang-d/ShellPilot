@@ -14,10 +14,13 @@ import (
 // Request is the context a provider may use to propose the next command.
 // Fields the caller could not safely observe are empty, never fabricated.
 type Request struct {
-	Buffer      string // what the user has typed so far
-	Cwd         string
-	LastCommand string
-	LastExit    int
+	Shell          string
+	Buffer         string // what the user has typed so far
+	Cwd            string
+	LastCommand    string
+	LastExit       int
+	RecentCommands []string
+	ProjectSignals []string
 }
 
 // Provider proposes the next command for a request.

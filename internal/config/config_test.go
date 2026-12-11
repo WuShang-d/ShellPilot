@@ -18,6 +18,9 @@ func TestLoadMissingFileYieldsDefaults(t *testing.T) {
 	if cfg.Daemon.Socket == "" {
 		t.Fatal("default socket path must be set")
 	}
+	if cfg.Feedback.Enabled || cfg.Feedback.Path == "" {
+		t.Fatalf("feedback should default off with a path: %+v", cfg.Feedback)
+	}
 }
 
 func TestLoadParsesTOML(t *testing.T) {
@@ -30,13 +33,20 @@ socket = "/tmp/x.sock"
 type = "openai"
 base_url = "https://example/v1"
 model = "m"
+include_recent_commands = true
+
+[feedback]
+enabled = true
+path = "/tmp/feedback.json"
 `), 0o600)
 
 	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Daemon.Socket != "/tmp/x.sock" || cfg.Provider.Model != "m" {
+	if cfg.Daemon.Socket != "/tmp/x.sock" || cfg.Provider.Model != "m" ||
+		!cfg.Provider.IncludeRecentCommands || !cfg.Feedback.Enabled ||
+		cfg.Feedback.Path != "/tmp/feedback.json" {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
 }

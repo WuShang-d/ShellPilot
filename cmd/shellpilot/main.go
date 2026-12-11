@@ -20,31 +20,72 @@ import (
 	"github.com/WuShang-d/ShellPilot/internal/protocol"
 )
 
+type stringList []string
+
+func (s *stringList) String() string { return fmt.Sprint([]string(*s)) }
+func (s *stringList) Set(v string) error {
+	*s = append(*s, v)
+	return nil
+}
+
 func main() {
+	var recent stringList
 	var (
-		socket = flag.String("socket", "", "Unix socket path (default: $SHELLPILOT_SOCK or config)")
-		ping   = flag.Bool("ping", false, "ping the daemon instead of predicting")
-		buffer = flag.String("buffer", "", "current input buffer")
-		cwd    = flag.String("cwd", "", "current directory reported to the daemon")
-		last   = flag.String("last", "", "last command")
-		exit   = flag.Int("exit", 0, "exit status of the last command")
+		configPath      = flag.String("config", "", "path to config.toml (default: ~/.config/shellpilot/config.toml)")
+		socket          = flag.String("socket", "", "override Unix socket path")
+		ping            = flag.Bool("ping", false, "ping the daemon instead of predicting")
+		stats           = flag.Bool("stats", false, "show local aggregate feedback")
+		shellWire       = flag.Bool("shell-wire", false, "prefix successful prediction output with a delivery marker")
+		id              = flag.String("id", "", "request/suggestion id")
+		session         = flag.String("session", "", "shell session id")
+		sequence        = flag.Uint64("seq", 0, "monotonic request sequence within the shell session")
+		shell           = flag.String("shell", "zsh", "calling shell")
+		buffer          = flag.String("buffer", "", "current input buffer")
+		cwd             = flag.String("cwd", "", "current directory reported to the daemon")
+		last            = flag.String("last", "", "last command")
+		exit            = flag.Int("exit", 0, "exit status of the last command")
+		previousID      = flag.String("previous-id", "", "previous suggestion id")
+		previousOutcome = flag.String("previous-outcome", "", "accepted or ignored")
 	)
+	flag.Var(&recent, "recent", "recent command (repeatable)")
 	flag.Parse()
 
-	path := *socket
-	if path == "" {
-		path = config.DefaultSocketPath()
+	if *ping && *stats {
+		fmt.Fprintln(os.Stderr, "--ping and --stats are mutually exclusive")
+		os.Exit(2)
+	}
+	if *shellWire && (*ping || *stats) {
+		fmt.Fprintln(os.Stderr, "--shell-wire is only valid for predictions")
+		os.Exit(2)
 	}
 
-	req := protocol.Request{Kind: protocol.KindPredict}
-	if *ping {
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "config:", err)
+		os.Exit(1)
+	}
+	path := *socket
+	if path == "" {
+		path = cfg.Daemon.Socket
+	}
+
+	req := protocol.Request{ID: *id, Kind: protocol.KindPredict}
+	switch {
+	case *ping:
 		req.Kind = protocol.KindPing
-	} else {
-		req.Shell = "zsh"
+	case *stats:
+		req.Kind = protocol.KindStats
+	default:
+		req.Shell = *shell
+		req.SessionID = *session
+		req.Sequence = *sequence
 		req.Buffer = *buffer
 		req.Cwd = *cwd
 		req.LastCommand = *last
 		req.LastExit = *exit
+		req.RecentCommands = append([]string(nil), recent...)
+		req.PreviousSuggestionID = *previousID
+		req.PreviousOutcome = protocol.Outcome(*previousOutcome)
 	}
 
 	resp, err := roundTrip(path, req)
@@ -56,8 +97,39 @@ func main() {
 		fmt.Fprintln(os.Stderr, resp.Error)
 		os.Exit(1)
 	}
-	if !*ping {
+	if *stats {
+		printStats(resp.Stats)
+	} else if !*ping {
+		if *shellWire {
+			fmt.Print("\x1e") // explicit daemon-delivery acknowledgement for adapters
+		}
 		fmt.Print(resp.Suggestion)
+	}
+}
+
+func printStats(s *protocol.FeedbackStats) {
+	if s == nil || !s.Enabled {
+		fmt.Println("local feedback: disabled")
+		return
+	}
+	resolved := s.Accepted + s.Ignored
+	rate := 0.0
+	if resolved > 0 {
+		rate = 100 * float64(s.Accepted) / float64(resolved)
+	}
+	fmt.Println("local feedback: enabled")
+	fmt.Printf("shown: %d (rule %d, llm %d)\n", s.Shown, s.RuleShown, s.LLMShown)
+	fmt.Printf("accepted: %d\n", s.Accepted)
+	fmt.Printf("ignored: %d\n", s.Ignored)
+	fmt.Printf("unresolved candidates: %d\n", s.Unresolved)
+	fmt.Printf("acceptance rate: %.1f%% of resolved suggestions\n", rate)
+	switch {
+	case s.LatencySamples == 0:
+		fmt.Println("median latency bucket: n/a")
+	case s.MedianLatencyOverflow:
+		fmt.Printf("median latency bucket: >%dms\n", s.MedianLatencyMS)
+	default:
+		fmt.Printf("median latency bucket: <=%dms\n", s.MedianLatencyMS)
 	}
 }
 

@@ -15,8 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/WuShang-d/ShellPilot/internal/project"
 	"github.com/WuShang-d/ShellPilot/internal/protocol"
 	"github.com/WuShang-d/ShellPilot/internal/provider"
+	"github.com/WuShang-d/ShellPilot/internal/safety"
 )
 
 // Engine combines rule-based and model-based prediction.
@@ -69,11 +71,15 @@ func (e *Engine) askProvider(ctx context.Context, req protocol.Request) string {
 	ctx, cancel := context.WithTimeout(ctx, deadline)
 	defer cancel()
 
+	lastCommand, _ := safety.Command(req.LastCommand)
 	s, err := e.Provider.Suggest(ctx, provider.Request{
-		Buffer:      req.Buffer,
-		Cwd:         req.Cwd,
-		LastCommand: req.LastCommand,
-		LastExit:    req.LastExit,
+		Shell:          req.Shell,
+		Buffer:         req.Buffer,
+		Cwd:            req.Cwd,
+		LastCommand:    lastCommand,
+		LastExit:       req.LastExit,
+		RecentCommands: safety.Commands(req.RecentCommands),
+		ProjectSignals: project.Signals(req.Cwd),
 	})
 	if err != nil {
 		// An unconfigured provider is the expected pre-setup state, not a fault.

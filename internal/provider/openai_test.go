@@ -27,6 +27,13 @@ func TestOpenAIChatParsesSuggestion(t *testing.T) {
 		if body.Model != "test-model" {
 			t.Errorf("model = %q", body.Model)
 		}
+		var prompt promptContext
+		if err := json.Unmarshal([]byte(body.Messages[1].Content), &prompt); err != nil {
+			t.Errorf("user context is not JSON: %v", err)
+		}
+		if prompt.TypedPrefix != "git st" || prompt.Shell != "zsh" || len(prompt.ProjectSignals) != 1 {
+			t.Errorf("unexpected prompt context: %+v", prompt)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		fenced := "```\ngit status\n```"
 		resp, _ := json.Marshal(map[string]any{
@@ -38,13 +45,54 @@ func TestOpenAIChatParsesSuggestion(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	p := &OpenAIChat{BaseURL: srv.URL, APIKey: "secret", Model: "test-model", Client: srv.Client()}
-	got, err := p.Suggest(context.Background(), Request{Buffer: "git st", Cwd: "/tmp"})
+	p := &OpenAIChat{
+		BaseURL: srv.URL, APIKey: "secret", Model: "test-model",
+		IncludeRecentCommands: true, Client: srv.Client(),
+	}
+	got, err := p.Suggest(context.Background(), Request{
+		Shell: "zsh", Buffer: "git st", Cwd: "/tmp",
+		RecentCommands: []string{"git status"}, ProjectSignals: []string{".git"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != "git status" {
 		t.Fatalf("sanitize failed: %q", got)
+	}
+}
+
+func TestBuildBodyOmitsRecentCommandsByDefault(t *testing.T) {
+	p := &OpenAIChat{}
+	body, err := p.buildBody(Request{Buffer: "git", RecentCommands: []string{"secret command"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := body["messages"].([]map[string]string)
+	var prompt promptContext
+	if err := json.Unmarshal([]byte(messages[1]["content"]), &prompt); err != nil {
+		t.Fatal(err)
+	}
+	if len(prompt.RecentCommands) != 0 {
+		t.Fatalf("recent commands should be opt-in, got %v", prompt.RecentCommands)
+	}
+}
+
+func TestBuildBodyKeepsZeroExitOnlyWithLastCommand(t *testing.T) {
+	p := &OpenAIChat{}
+	body, _ := p.buildBody(Request{Buffer: "g", LastCommand: "true", LastExit: 0})
+	messages := body["messages"].([]map[string]string)
+	var withCommand promptContext
+	json.Unmarshal([]byte(messages[1]["content"]), &withCommand)
+	if withCommand.LastExit == nil || *withCommand.LastExit != 0 {
+		t.Fatalf("successful exit status was omitted: %+v", withCommand)
+	}
+
+	body, _ = p.buildBody(Request{Buffer: "g", LastExit: 42})
+	messages = body["messages"].([]map[string]string)
+	var withoutCommand promptContext
+	json.Unmarshal([]byte(messages[1]["content"]), &withoutCommand)
+	if withoutCommand.LastExit != nil {
+		t.Fatalf("orphan exit status was included: %+v", withoutCommand)
 	}
 }
 
@@ -70,11 +118,12 @@ func TestOpenAIChatRequiresConfig(t *testing.T) {
 
 func TestSanitize(t *testing.T) {
 	cases := map[string]string{
-		"git status":            "git status",
-		"```\ngit status\n```":  "git status",
-		"  ls -la\nsecond line": "ls -la",
-		"`grep foo file`":       "grep foo file",
-		"":                      "",
+		"git status":              "git status",
+		"```\ngit status\n```":    "git status",
+		"```zsh\ngit status\n```": "git status",
+		"  ls -la\nsecond line":   "",
+		"`grep foo file`":         "grep foo file",
+		"":                        "",
 	}
 	for in, want := range cases {
 		if got := sanitize(in); got != want {

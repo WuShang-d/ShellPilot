@@ -3,6 +3,9 @@ package predict
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/WuShang-d/ShellPilot/internal/protocol"
@@ -13,10 +16,12 @@ type fakeProvider struct {
 	suggestion string
 	err        error
 	called     bool
+	request    provider.Request
 }
 
-func (f *fakeProvider) Suggest(context.Context, provider.Request) (string, error) {
+func (f *fakeProvider) Suggest(_ context.Context, req provider.Request) (string, error) {
 	f.called = true
+	f.request = req
 	return f.suggestion, f.err
 }
 
@@ -42,6 +47,37 @@ func TestModelFullCommandBecomesSuffix(t *testing.T) {
 	resp := e.Suggest(context.Background(), protocol.Request{Buffer: "git st"})
 	if resp.Suggestion != "atus" || resp.Source != protocol.SourceLLM {
 		t.Fatalf("want suffix 'atus', got %+v", resp)
+	}
+}
+
+func TestProviderReceivesRecentCommandsAndProjectSignals(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fp := &fakeProvider{suggestion: "go test ./..."}
+	e := &Engine{Provider: fp}
+	recent := []string{"git pull", "go test ./..."}
+	e.Suggest(context.Background(), protocol.Request{
+		Shell: "zsh", Buffer: "go t", Cwd: dir, RecentCommands: recent,
+	})
+
+	if fp.request.Shell != "zsh" || !reflect.DeepEqual(fp.request.RecentCommands, recent) ||
+		!reflect.DeepEqual(fp.request.ProjectSignals, []string{"go.mod"}) {
+		t.Fatalf("provider context = %+v", fp.request)
+	}
+}
+
+func TestSensitiveCommandsAreRemovedBeforeProvider(t *testing.T) {
+	fp := &fakeProvider{suggestion: "go test ./..."}
+	e := &Engine{Provider: fp}
+	e.Suggest(context.Background(), protocol.Request{
+		Buffer: "go t", LastCommand: "export API_TOKEN=secret",
+		RecentCommands: []string{"git status", "curl --token secret", "go test ./..."},
+	})
+	if fp.request.LastCommand != "" ||
+		!reflect.DeepEqual(fp.request.RecentCommands, []string{"git status", "go test ./..."}) {
+		t.Fatalf("sensitive context leaked to provider: %+v", fp.request)
 	}
 }
 

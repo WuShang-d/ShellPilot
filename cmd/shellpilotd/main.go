@@ -17,6 +17,7 @@ import (
 
 	"github.com/WuShang-d/ShellPilot/internal/config"
 	"github.com/WuShang-d/ShellPilot/internal/daemon"
+	"github.com/WuShang-d/ShellPilot/internal/feedback"
 	"github.com/WuShang-d/ShellPilot/internal/predict"
 	"github.com/WuShang-d/ShellPilot/internal/provider"
 )
@@ -48,16 +49,26 @@ func main() {
 		},
 	}
 
+	var feedbackStore *feedback.Store
+	if cfg.Feedback.Enabled {
+		feedbackStore, err = feedback.New(cfg.Feedback.Path)
+		if err != nil {
+			// Feedback is optional and must never prevent the assistant from running.
+			logger.Printf("feedback disabled: %v", err)
+			feedbackStore = nil
+		}
+	}
+
 	ln, err := daemon.ListenUnix(cfg.Daemon.Socket)
 	if err != nil {
 		logger.Fatalf("listen: %v", err)
 	}
-	logger.Printf("listening on %s (provider=%s)", cfg.Daemon.Socket, providerName(cfg.Provider))
+	logger.Printf("listening on %s (provider=%s, feedback=%t)", cfg.Daemon.Socket, providerName(cfg.Provider), feedbackStore != nil)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	srv := &daemon.Server{Engine: engine, Log: logger}
+	srv := &daemon.Server{Engine: engine, Feedback: feedbackStore, Log: logger}
 	if err := srv.Serve(ctx, ln); err != nil {
 		logger.Fatalf("serve: %v", err)
 	}
@@ -71,7 +82,10 @@ func buildProvider(cfg config.ProviderConfig, logger *log.Logger) provider.Provi
 			logger.Printf("provider type %q needs base_url and model; running without a model", cfg.Type)
 			return provider.Unconfigured{}
 		}
-		return &provider.OpenAIChat{BaseURL: cfg.BaseURL, APIKey: cfg.APIKey, Model: cfg.Model}
+		return &provider.OpenAIChat{
+			BaseURL: cfg.BaseURL, APIKey: cfg.APIKey, Model: cfg.Model,
+			IncludeRecentCommands: cfg.IncludeRecentCommands,
+		}
 	case "", "none":
 		return provider.Unconfigured{}
 	default:

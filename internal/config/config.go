@@ -17,6 +17,7 @@ import (
 type Config struct {
 	Daemon   DaemonConfig   `toml:"daemon"`
 	Provider ProviderConfig `toml:"provider"`
+	Feedback FeedbackConfig `toml:"feedback"`
 }
 
 type DaemonConfig struct {
@@ -26,10 +27,18 @@ type DaemonConfig struct {
 
 type ProviderConfig struct {
 	// Type is "openai" (OpenAI-compatible) or "none".
-	Type    string `toml:"type"`
-	BaseURL string `toml:"base_url"`
-	APIKey  string `toml:"api_key"`
-	Model   string `toml:"model"`
+	Type                  string `toml:"type"`
+	BaseURL               string `toml:"base_url"`
+	APIKey                string `toml:"api_key"`
+	Model                 string `toml:"model"`
+	IncludeRecentCommands bool   `toml:"include_recent_commands"`
+}
+
+// FeedbackConfig controls local-only aggregate product feedback. It is opt-in
+// and never stores command text, paths, prompts, or model output.
+type FeedbackConfig struct {
+	Enabled bool   `toml:"enabled"`
+	Path    string `toml:"path"`
 }
 
 // Default returns the built-in configuration.
@@ -37,6 +46,7 @@ func Default() Config {
 	return Config{
 		Daemon:   DaemonConfig{Socket: DefaultSocketPath()},
 		Provider: ProviderConfig{Type: "none"},
+		Feedback: FeedbackConfig{Path: DefaultFeedbackPath()},
 	}
 }
 
@@ -69,6 +79,9 @@ func DefaultSocketPath() string {
 // DefaultPath is the config file location.
 func DefaultPath() string { return filepath.Join(DefaultDir(), "config.toml") }
 
+// DefaultFeedbackPath is the aggregate-only feedback file location.
+func DefaultFeedbackPath() string { return filepath.Join(DefaultDir(), "feedback.json") }
+
 // Load reads the config at path, falling back to defaults when the file is
 // absent. Environment variables override the API key so it need not live in the
 // file: SHELLPILOT_API_KEY.
@@ -90,6 +103,9 @@ func Load(path string) (Config, error) {
 	}
 	if cfg.Daemon.Socket == "" {
 		cfg.Daemon.Socket = DefaultSocketPath()
+	}
+	if cfg.Feedback.Path == "" {
+		cfg.Feedback.Path = DefaultFeedbackPath()
 	}
 	if key := os.Getenv("SHELLPILOT_API_KEY"); key != "" {
 		cfg.Provider.APIKey = key

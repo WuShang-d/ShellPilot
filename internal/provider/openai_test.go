@@ -17,15 +17,16 @@ func TestOpenAIChatParsesSuggestion(t *testing.T) {
 			t.Errorf("missing/invalid auth header: %q", got)
 		}
 		var body struct {
-			Model    string `json:"model"`
-			Messages []struct {
+			Model           string `json:"model"`
+			ReasoningEffort string `json:"reasoning_effort"`
+			Messages        []struct {
 				Role    string `json:"role"`
 				Content string `json:"content"`
 			} `json:"messages"`
 		}
 		json.NewDecoder(r.Body).Decode(&body)
-		if body.Model != "test-model" {
-			t.Errorf("model = %q", body.Model)
+		if body.Model != "test-model" || body.ReasoningEffort != "none" {
+			t.Errorf("model/reasoning = %q/%q", body.Model, body.ReasoningEffort)
 		}
 		var prompt promptContext
 		if err := json.Unmarshal([]byte(body.Messages[1].Content), &prompt); err != nil {
@@ -46,7 +47,7 @@ func TestOpenAIChatParsesSuggestion(t *testing.T) {
 	defer srv.Close()
 
 	p := &OpenAIChat{
-		BaseURL: srv.URL, APIKey: "secret", Model: "test-model",
+		BaseURL: srv.URL, APIKey: "secret", Model: "test-model", ReasoningEffort: "none",
 		IncludeRecentCommands: true, Client: srv.Client(),
 	}
 	got, err := p.Suggest(context.Background(), Request{

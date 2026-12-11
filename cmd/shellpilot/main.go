@@ -31,7 +31,7 @@ func (s *stringList) Set(v string) error {
 func main() {
 	var recent stringList
 	var (
-		configPath      = flag.String("config", "", "path to config.toml (default: ~/.config/shellpilot/config.toml)")
+		configPath      = flag.String("config", "", "path to config.toml (default: OS user config directory)")
 		socket          = flag.String("socket", "", "override Unix socket path")
 		ping            = flag.Bool("ping", false, "ping the daemon instead of predicting")
 		stats           = flag.Bool("stats", false, "show local aggregate feedback")

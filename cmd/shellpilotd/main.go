@@ -24,7 +24,7 @@ import (
 
 func main() {
 	var (
-		cfgPath    = flag.String("config", "", "path to config.toml (default: ~/.config/shellpilot/config.toml)")
+		cfgPath    = flag.String("config", "", "path to config.toml (default: OS user config directory)")
 		socket     = flag.String("socket", "", "override Unix socket path")
 		foreground = flag.Bool("foreground", false, "run in the foreground (the only mode in this build)")
 	)
@@ -84,6 +84,7 @@ func buildProvider(cfg config.ProviderConfig, logger *log.Logger) provider.Provi
 		}
 		return &provider.OpenAIChat{
 			BaseURL: cfg.BaseURL, APIKey: cfg.APIKey, Model: cfg.Model,
+			ReasoningEffort:       cfg.ReasoningEffort,
 			IncludeRecentCommands: cfg.IncludeRecentCommands,
 		}
 	case "", "none":

@@ -33,6 +33,7 @@ socket = "/tmp/x.sock"
 type = "openai"
 base_url = "https://example/v1"
 model = "m"
+reasoning_effort = "none"
 include_recent_commands = true
 
 [feedback]
@@ -45,7 +46,8 @@ path = "/tmp/feedback.json"
 		t.Fatal(err)
 	}
 	if cfg.Daemon.Socket != "/tmp/x.sock" || cfg.Provider.Model != "m" ||
-		!cfg.Provider.IncludeRecentCommands || !cfg.Feedback.Enabled ||
+		cfg.Provider.ReasoningEffort != "none" || !cfg.Provider.IncludeRecentCommands ||
+		!cfg.Feedback.Enabled ||
 		cfg.Feedback.Path != "/tmp/feedback.json" {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}

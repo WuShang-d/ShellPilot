@@ -19,13 +19,16 @@ type OpenAIChat struct {
 	BaseURL               string // e.g. "https://api.openai.com/v1" (no trailing /chat/completions)
 	APIKey                string
 	Model                 string
-	IncludeRecentCommands bool // opt-in: command history may contain sensitive data
+	ReasoningEffort       string // optional OpenAI-compatible thinking control
+	IncludeRecentCommands bool   // opt-in: command history may contain sensitive data
 	Client                *http.Client
 }
 
 const systemPrompt = `You are an inline shell command completion engine.
 
-Return exactly one COMPLETE command line that starts byte-for-byte with typed_prefix from the JSON context. The caller will display only the remaining suffix after typed_prefix.
+Return exactly one COMPLETE command line that starts byte-for-byte with typed_prefix from the JSON context. Your output MUST include typed_prefix itself; never return only the missing suffix. The caller will remove typed_prefix after receiving your complete line.
+
+Example: for typed_prefix "git st", reply "git status". Replying only "atus" is invalid.
 
 Rules:
 - Reply with one command line only. No markdown, backticks, labels, or explanation.
@@ -127,7 +130,7 @@ func (o *OpenAIChat) buildBody(req Request) (map[string]any, error) {
 		return nil, err
 	}
 
-	return map[string]any{
+	body := map[string]any{
 		"model": o.Model,
 		"messages": []map[string]string{
 			{"role": "system", "content": systemPrompt},
@@ -135,7 +138,11 @@ func (o *OpenAIChat) buildBody(req Request) (map[string]any, error) {
 		},
 		"temperature": 0,
 		"max_tokens":  96,
-	}, nil
+	}
+	if o.ReasoningEffort != "" {
+		body["reasoning_effort"] = o.ReasoningEffort
+	}
+	return body, nil
 }
 
 // sanitize accepts exactly one command line. A fenced single line is tolerated;

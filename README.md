@@ -104,13 +104,16 @@ Start the daemon (runs in the foreground for now):
 
 Without configuration it has **no model attached**: it answers pings and
 silently offers no suggestions. To enable model-backed prediction, create
-`~/.config/shellpilot/config.toml`:
+`~/Library/Application Support/shellpilot/config.toml` on macOS (or
+`~/.config/shellpilot/config.toml` on Linux):
 
 ```toml
 [provider]
 type = "openai"                          # any OpenAI-compatible endpoint
 base_url = "https://api.openai.com/v1"
 model = "gpt-4o-mini"
+# Optional for thinking models / compatible servers (e.g. local Ollama Gemma):
+# reasoning_effort = "none"
 # Recent commands may contain sensitive data, so remote sending is opt-in:
 include_recent_commands = false
 # Prefer not to store the key in the file; set it in the environment instead:

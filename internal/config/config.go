@@ -31,6 +31,7 @@ type ProviderConfig struct {
 	BaseURL               string `toml:"base_url"`
 	APIKey                string `toml:"api_key"`
 	Model                 string `toml:"model"`
+	ReasoningEffort       string `toml:"reasoning_effort"`
 	IncludeRecentCommands bool   `toml:"include_recent_commands"`
 }
 
@@ -50,7 +51,9 @@ func Default() Config {
 	}
 }
 
-// DefaultDir is ~/.config/shellpilot.
+// DefaultDir is the OS user config directory plus shellpilot. On macOS this is
+// ~/Library/Application Support/shellpilot; on Linux it is typically
+// ~/.config/shellpilot.
 func DefaultDir() string {
 	base, err := os.UserConfigDir()
 	if err != nil {

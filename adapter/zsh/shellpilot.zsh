@@ -72,13 +72,22 @@ _shellpilot_request() {
 }
 
 # Widget handler. $1 is the ready fd. Runs without blocking typing.
+#
+# Order matters. Read to EOF first, then remove the handler, then close the fd.
+# If the fd is detached or closed before it is drained, zle re-reports it as
+# ready and calls this handler in a tight loop; the suggestion is then never
+# read. This exact order was verified in a real PTY (see
+# docs/research/zle-feasibility-experiment.md).
+#
+# A follow-up request handled in here is what makes a suggestion appear after
+# the user stops typing mid-request: pre-redraw alone only fires on keystrokes,
+# so nothing would ask again once they pause. It is safe as long as the fd was
+# fully drained and closed before the new request is opened.
 _shellpilot_on_reply() {
   local fd=$1 suggestion=""
-  if [[ -z $2 || $2 == hup ]]; then
-    IFS='' read -rd '' -u $fd suggestion 2>/dev/null
-    exec {fd}<&- 2>/dev/null
-  fi
+  IFS='' read -rd '' -u $fd suggestion 2>/dev/null
   zle -F "$fd" 2>/dev/null
+  exec {fd}<&- 2>/dev/null
   [[ $fd == "$_SHELLPILOT_FD" ]] && _SHELLPILOT_FD=""
 
   # Show only if the user has not changed the line since we asked.
@@ -90,10 +99,7 @@ _shellpilot_on_reply() {
     POSTDISPLAY=""
   fi
 
-  # The line moved on while we were waiting (likely the user was typing):
-  # ask again for the current buffer so a suggestion still arrives after they
-  # pause. Without this, keystrokes during a request would mean no suggestion
-  # is ever shown, since pre-redraw only fires on the next keystroke.
+  # The line moved on while we were waiting: ask again for the current buffer.
   if [[ $_SHELLPILOT_ENABLED -eq 1 && $#_SHELLPILOT_CUR -gt 0 \
         && $_SHELLPILOT_CUR != "$_SHELLPILOT_FOR" && -z $_SHELLPILOT_FD ]]; then
     _shellpilot_request
@@ -131,11 +137,21 @@ zle -N zle-line-pre-redraw _shellpilot_pre_redraw
 # ---- accept / toggle -------------------------------------------------------
 
 _shellpilot_accept() {
-  if [[ -n $POSTDISPLAY && $CURSOR -eq $#BUFFER ]]; then
-    BUFFER="$BUFFER$POSTDISPLAY"
+  # Decide from our own state, not POSTDISPLAY: zle reset-prompt and the widget
+  # invocation cycle make POSTDISPLAY unreliable to read inside a widget. A
+  # suggestion exists exactly when _SHELLPILOT_SUGGESTION is set and still
+  # belongs to the current buffer.
+  if [[ -n $_SHELLPILOT_SUGGESTION && $_SHELLPILOT_CUR == "$_SHELLPILOT_FOR" \
+        && $CURSOR -eq $#BUFFER ]]; then
+    BUFFER="$BUFFER$_SHELLPILOT_SUGGESTION"
     CURSOR=$#BUFFER
     POSTDISPLAY=""
     _SHELLPILOT_SUGGESTION=""
+    # The buffer changed by accepting; drop any suggestion tied to the old one
+    # so a late reply cannot flash back, and let the next redraw ask anew.
+    _shellpilot_cancel
+    _SHELLPILOT_FOR="$BUFFER"
+    _SHELLPILOT_CUR="$BUFFER"
   else
     zle .forward-char
   fi

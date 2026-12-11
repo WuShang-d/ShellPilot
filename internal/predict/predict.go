@@ -4,6 +4,10 @@
 // rules; only when those cannot answer does it ask a provider. Either way the
 // contract is the same: an empty suggestion means "stay silent", and any failure
 // degrades to silence rather than surfacing an error to the shell.
+//
+// Both the rules and the provider return a full command line. This engine turns
+// it into the part the user has not typed, because the shell adapter renders the
+// suggestion after the cursor and cannot replace the line in the MVP.
 package predict
 
 import (
@@ -28,16 +32,36 @@ type Engine struct {
 
 const defaultLLMDeadline = 8 * time.Second
 
-// Suggest returns at most one suggestion. It never returns an error: failures
-// and timeouts become an empty suggestion.
+// Suggest returns at most one suggestion, already reduced to the suffix that
+// extends the user's current input. It never returns an error: failures and
+// timeouts become an empty suggestion.
 func (e *Engine) Suggest(ctx context.Context, req protocol.Request) protocol.Response {
-	if s := rule(req); s != "" {
-		return protocol.Response{Suggestion: s, Source: protocol.SourceRule}
-	}
-	if e.Provider == nil {
+	full, source := e.propose(ctx, req)
+	if full == "" {
 		return protocol.Response{Source: protocol.SourceNone}
 	}
+	suffix, ok := suffixOf(req.Buffer, full)
+	if !ok || suffix == "" {
+		return protocol.Response{Source: protocol.SourceNone}
+	}
+	return protocol.Response{Suggestion: suffix, Source: source}
+}
 
+// propose returns a full command line and where it came from, or ("", none).
+func (e *Engine) propose(ctx context.Context, req protocol.Request) (string, protocol.Source) {
+	if s := rule(req); s != "" {
+		return s, protocol.SourceRule
+	}
+	if s := e.askProvider(ctx, req); s != "" {
+		return s, protocol.SourceLLM
+	}
+	return "", protocol.SourceNone
+}
+
+func (e *Engine) askProvider(ctx context.Context, req protocol.Request) string {
+	if e.Provider == nil {
+		return ""
+	}
 	deadline := e.LLMDeadline
 	if deadline == 0 {
 		deadline = defaultLLMDeadline
@@ -56,32 +80,33 @@ func (e *Engine) Suggest(ctx context.Context, req protocol.Request) protocol.Res
 		if e.OnProviderError != nil && !strings.Contains(err.Error(), "no model provider") {
 			e.OnProviderError(err)
 		}
-		return protocol.Response{Source: protocol.SourceNone}
+		return ""
 	}
-	if s == "" {
-		return protocol.Response{Source: protocol.SourceNone}
-	}
-	return protocol.Response{Suggestion: s, Source: protocol.SourceLLM}
+	return s
 }
 
 // rule is the L1 (local) layer: deterministic, zero-latency predictions for
-// high-frequency, unambiguous cases. It only fires when it is confident, and is
-// expanded gradually against real usage rather than speculation.
+// high-frequency, unambiguous cases. It returns a full command line, and only
+// fires when it is confident. It expands against real usage, never speculation.
 //
-// The one rule MVP ships: complete a bare "git" subcommand to the most common
-// subcommands, because it is unambiguous and safe. Everything else falls through
-// to the provider (or to silence).
+// The one rule MVP ships: complete a bare "git" to "git status".
 func rule(req protocol.Request) string {
-	buf := req.Buffer
-	fields := strings.Fields(buf)
-	if len(fields) != 1 || fields[0] != "git" {
-		return ""
+	if req.Buffer == "git" {
+		return "git status"
 	}
-	// "git" typed with nothing after it: suggest "status", the most common
-	// first command. Only when it is genuinely a bare "git" (no trailing space
-	// meaning the user may be about to type a subcommand themselves).
-	if strings.HasSuffix(buf, " ") {
-		return ""
+	return ""
+}
+
+// suffixOf returns the part of suggestion that extends the user's input, and
+// whether suggestion extends it at all. A suggestion that rewrites the line
+// (does not start with it) cannot be shown inline in the MVP, so it is treated
+// as no suggestion.
+func suffixOf(buffer, suggestion string) (string, bool) {
+	if suggestion == "" {
+		return "", false
 	}
-	return "status"
+	if !strings.HasPrefix(suggestion, buffer) {
+		return "", false
+	}
+	return suggestion[len(buffer):], true
 }

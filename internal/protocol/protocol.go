@@ -54,8 +54,9 @@ type Response struct {
 	Kind  Kind   `json:"kind"`
 	Error string `json:"error,omitempty"`
 
-	// Suggestion is the full text to display after the cursor for
-	// KindPredict. Empty means nothing to show.
+	// Suggestion is the text to display after the cursor for KindPredict: only
+	// the part of a command that extends what the user has typed (never the
+	// whole line). Empty means nothing to show.
 	Suggestion string `json:"suggestion,omitempty"`
 	Source     Source `json:"source,omitempty"`
 }

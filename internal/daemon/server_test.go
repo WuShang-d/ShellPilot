@@ -57,7 +57,7 @@ func TestPredictRule(t *testing.T) {
 	sock, stop := startTestServer(t)
 	defer stop()
 	resp := send(t, sock, protocol.Request{ID: "2", Kind: protocol.KindPredict, Buffer: "git"})
-	if resp.Suggestion != "status" || resp.Source != protocol.SourceRule {
+	if resp.Suggestion != " status" || resp.Source != protocol.SourceRule {
 		t.Fatalf("bad predict response: %+v", resp)
 	}
 }

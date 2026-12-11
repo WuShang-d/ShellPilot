@@ -152,6 +152,7 @@ _shellpilot_accept() {
     _shellpilot_cancel
     _SHELLPILOT_FOR="$BUFFER"
     _SHELLPILOT_CUR="$BUFFER"
+    zle reset-prompt
   else
     zle .forward-char
   fi

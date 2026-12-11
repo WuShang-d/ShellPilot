@@ -108,11 +108,11 @@ def main() -> int:
         out = read_for(fd, 1.5)
         checks.append(("rapid 'git' then pause converges to 'status'", b"status" in out))
 
-        # 3. Accept with Ctrl-F.
+        # 3. Accept with Ctrl-F. After accepting, the edited line must read
+        # "git status" (the suggestion " status" appended to "git").
         os.write(fd, b"\x06")
         out = read_for(fd, 0.8)
-        checks.append(("Ctrl-F inserts the suggestion", b"gitstatus" in strip_ansi(out).encode()
-                       or b"\x1b[6C" in out))
+        checks.append(("Ctrl-F inserts the suggestion", b"git status" in out))
         os.write(fd, b"\x15")
         read_for(fd, 0.2)
         os.write(fd, b"exit\n")

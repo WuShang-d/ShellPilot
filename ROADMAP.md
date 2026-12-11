@@ -23,17 +23,21 @@ false.
 - Prediction engine with the layering contract: rules first, provider second,
   silence on any failure.
 - OpenAI-compatible provider behind a one-method interface; runs with no model.
-- Zsh adapter that renders inline gray suggestions with no keypress, accepts
-  with `Ctrl-F`/`End`, toggles with `Ctrl-X Ctrl-S`, and drops stale replies.
-- Verified in a real PTY: the async inline mechanism works end to end.
-- Docs: README, AGENTS, this roadmap, decisions, feasibility experiment.
+- Zsh adapter that renders inline gray suggestions (region_highlight, RPROMPT-
+  aware) with no keypress, accepts with `Ctrl-F`/Right arrow, toggles with
+  `Ctrl-X Ctrl-S`, and drops stale replies.
+- Verified in a real PTY (`scripts/pty-smoke.py`) and against a mock model
+  (`scripts/mock-provider-smoke.py`).
+- Docs: README, AGENTS, this roadmap, decisions, three research notes.
 
 **Acceptance criteria:** `go test ./...` passes; binaries build; a real Zsh
 session shows a rule-based suggestion for `git` while paused; killing the daemon
 leaves the shell fully usable.
 
 **Explicitly not done:** prediction quality, error understanding, output
-capture, multiple shells, persistence.
+capture, multiple shells, persistence. **Known gap:** coexistence with
+zsh-autosuggestions / zsh-autocomplete is not handled yet (all three write
+`POSTDISPLAY`); this must be resolved before recommending ShellPilot broadly.
 
 ---
 

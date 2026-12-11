@@ -49,13 +49,21 @@ func DefaultDir() string {
 	return filepath.Join(base, "shellpilot")
 }
 
+// macOS/Linux Unix domain socket paths are capped near 104 bytes. Long usernames
+// or deep config dirs can exceed that, so we fall back to the temp dir.
+const maxUnixSocketPath = 100
+
 // DefaultSocketPath returns the daemon's socket path, honoring $SHELLPILOT_SOCK
 // so the adapter and a test daemon can agree on a path without a config file.
 func DefaultSocketPath() string {
 	if p := os.Getenv("SHELLPILOT_SOCK"); p != "" {
 		return p
 	}
-	return filepath.Join(DefaultDir(), "daemon.sock")
+	p := filepath.Join(DefaultDir(), "daemon.sock")
+	if len(p) > maxUnixSocketPath {
+		p = filepath.Join(os.TempDir(), "shellpilot.sock")
+	}
+	return p
 }
 
 // DefaultPath is the config file location.

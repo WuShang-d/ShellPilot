@@ -1,0 +1,163 @@
+# ShellPilot Zsh adapter.
+#
+# Source this from ~/.zshrc:
+#
+#     source /path/to/ShellPilot/adapter/zsh/shellpilot.zsh
+#
+# It shows an inline gray suggestion after the cursor (like fish or
+# zsh-autosuggestions). Accept it with Ctrl-F / Right-arrow at end of line; keep
+# typing to ignore it. Nothing is ever executed automatically.
+#
+# Design notes (see docs/research/zle-feasibility-experiment.md):
+#  - Suggestions refresh while you pause, with no keypress, because the fd
+#    handler is a ZLE *widget* (`zle -F -w`) and calls `zle reset-prompt`.
+#  - The handler cannot read $BUFFER, so the latest buffer is cached in
+#    _SHELLPILOT_CUR during zle-line-pre-redraw.
+#  - A reply is shown only if the cached buffer still equals the buffer the
+#    request was made for; otherwise it is a stale prediction and is dropped.
+#  - Any daemon/CLI failure just means no suggestion; the shell is unaffected.
+
+[[ -o interactive ]] || return 0
+
+zmodload zsh/zle 2>/dev/null || return 0
+
+typeset -g _SHELLPILOT_BIN="${SHELLPILOT_BIN:-shellpilot}"
+typeset -g _SHELLPILOT_SUGGESTION=""
+typeset -g _SHELLPILOT_FOR=""      # buffer the pending/current suggestion is for
+typeset -g _SHELLPILOT_CUR=""      # latest buffer seen in pre-redraw
+typeset -g _SHELLPILOT_FD=""       # fd of the in-flight request, if any
+typeset -g _SHELLPILOT_LAST_CMD=""
+typeset -g _SHELLPILOT_LAST_EXIT=0
+typeset -g _SHELLPILOT_ENABLED=1
+
+# ---- context capture -------------------------------------------------------
+
+_shellpilot_preexec() {
+  _SHELLPILOT_LAST_CMD="$1"
+}
+_shellpilot_precmd() {
+  _SHELLPILOT_LAST_EXIT=$?
+}
+autoload -Uz add-zsh-hook 2>/dev/null && {
+  add-zsh-hook preexec _shellpilot_preexec
+  add-zsh-hook precmd _shellpilot_precmd
+}
+
+# ---- request lifecycle -----------------------------------------------------
+
+_shellpilot_cancel() {
+  if [[ -n $_SHELLPILOT_FD ]]; then
+    zle -F "$_SHELLPILOT_FD" 2>/dev/null
+    exec {_SHELLPILOT_FD}<&- 2>/dev/null
+    _SHELLPILOT_FD=""
+  fi
+}
+
+_shellpilot_request() {
+  local buf="$_SHELLPILOT_CUR"
+  _shellpilot_cancel
+  _SHELLPILOT_FOR="$buf"
+  _SHELLPILOT_SUGGESTION=""
+
+  # Fork a subshell that queries the daemon and prints the suggestion. The fd
+  # closes when it exits; the widget handler below reads it.
+  exec {_SHELLPILOT_FD}< <(
+    "$_SHELLPILOT_BIN" \
+      --buffer="$buf" \
+      --cwd="${PWD:-}" \
+      --last="$_SHELLPILOT_LAST_CMD" \
+      --exit="$_SHELLPILOT_LAST_EXIT" 2>/dev/null
+  )
+  zle -F -w "$_SHELLPILOT_FD" _shellpilot_on_reply
+}
+
+# Widget handler. $1 is the ready fd. Runs without blocking typing.
+_shellpilot_on_reply() {
+  local fd=$1 suggestion=""
+  if [[ -z $2 || $2 == hup ]]; then
+    IFS='' read -rd '' -u $fd suggestion 2>/dev/null
+    exec {fd}<&- 2>/dev/null
+  fi
+  zle -F "$fd" 2>/dev/null
+  [[ $fd == "$_SHELLPILOT_FD" ]] && _SHELLPILOT_FD=""
+
+  # Show only if the user has not changed the line since we asked.
+  if [[ -n $suggestion && $_SHELLPILOT_CUR == "$_SHELLPILOT_FOR" ]]; then
+    _SHELLPILOT_SUGGESTION="$suggestion"
+    POSTDISPLAY="$suggestion"
+  else
+    _SHELLPILOT_SUGGESTION=""
+    POSTDISPLAY=""
+  fi
+
+  # The line moved on while we were waiting (likely the user was typing):
+  # ask again for the current buffer so a suggestion still arrives after they
+  # pause. Without this, keystrokes during a request would mean no suggestion
+  # is ever shown, since pre-redraw only fires on the next keystroke.
+  if [[ $_SHELLPILOT_ENABLED -eq 1 && $#_SHELLPILOT_CUR -gt 0 \
+        && $_SHELLPILOT_CUR != "$_SHELLPILOT_FOR" && -z $_SHELLPILOT_FD ]]; then
+    _shellpilot_request
+  fi
+  zle reset-prompt
+}
+zle -N _shellpilot_on_reply
+
+# ---- redraw / render -------------------------------------------------------
+
+_shellpilot_pre_redraw() {
+  _SHELLPILOT_CUR="$BUFFER"
+
+  # Empty line: no suggestion, clear any stale one.
+  if [[ -z $BUFFER ]]; then
+    _SHELLPILOT_SUGGESTION=""
+    _SHELLPILOT_FOR=""
+    POSTDISPLAY=""
+    return
+  fi
+
+  # New or changed buffer with no request in flight for it: ask.
+  if [[ ( $_SHELLPILOT_ENABLED -eq 1 ) && $BUFFER != "$_SHELLPILOT_FOR" && -z $_SHELLPILOT_FD ]]; then
+    _shellpilot_request
+  fi
+
+  if [[ -n $_SHELLPILOT_SUGGESTION && $BUFFER == "$_SHELLPILOT_FOR" ]]; then
+    POSTDISPLAY="$_SHELLPILOT_SUGGESTION"
+  else
+    POSTDISPLAY=""
+  fi
+}
+zle -N zle-line-pre-redraw _shellpilot_pre_redraw
+
+# ---- accept / toggle -------------------------------------------------------
+
+_shellpilot_accept() {
+  if [[ -n $POSTDISPLAY && $CURSOR -eq $#BUFFER ]]; then
+    BUFFER="$BUFFER$POSTDISPLAY"
+    CURSOR=$#BUFFER
+    POSTDISPLAY=""
+    _SHELLPILOT_SUGGESTION=""
+  else
+    zle .forward-char
+  fi
+}
+zle -N _shellpilot_accept
+# Ctrl-F and Right arrow both mean "forward", so overriding them only takes
+# effect where a suggestion exists (at end of line); elsewhere they behave as
+# before. End is left alone so it keeps its "move to end of line" meaning.
+bindkey '^F' _shellpilot_accept 2>/dev/null
+bindkey '^[[C' _shellpilot_accept 2>/dev/null
+bindkey -M viins '^[[C' _shellpilot_accept 2>/dev/null
+
+_shellpilot_toggle() {
+  if [[ $_SHELLPILOT_ENABLED -eq 1 ]]; then
+    _SHELLPILOT_ENABLED=0
+    _shellpilot_cancel
+    POSTDISPLAY=""
+    _SHELLPILOT_SUGGESTION=""
+  else
+    _SHELLPILOT_ENABLED=1
+  fi
+  zle reset-prompt
+}
+zle -N _shellpilot_toggle
+bindkey '^X^S' _shellpilot_toggle 2>/dev/null # Ctrl-X Ctrl-S: toggle

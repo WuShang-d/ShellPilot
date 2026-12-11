@@ -1,0 +1,90 @@
+// Package config loads ShellPilot's TOML configuration.
+//
+// Config is optional. A missing file yields defaults, which run the daemon with
+// no model attached: it answers pings and offers silence, and never fails to
+// start because the user has not configured a model yet.
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/BurntSushi/toml"
+)
+
+// Config is the on-disk configuration.
+type Config struct {
+	Daemon   DaemonConfig   `toml:"daemon"`
+	Provider ProviderConfig `toml:"provider"`
+}
+
+type DaemonConfig struct {
+	// Socket is the Unix socket path. Empty resolves to the default location.
+	Socket string `toml:"socket"`
+}
+
+type ProviderConfig struct {
+	// Type is "openai" (OpenAI-compatible) or "none".
+	Type    string `toml:"type"`
+	BaseURL string `toml:"base_url"`
+	APIKey  string `toml:"api_key"`
+	Model   string `toml:"model"`
+}
+
+// Default returns the built-in configuration.
+func Default() Config {
+	return Config{
+		Daemon:   DaemonConfig{Socket: DefaultSocketPath()},
+		Provider: ProviderConfig{Type: "none"},
+	}
+}
+
+// DefaultDir is ~/.config/shellpilot.
+func DefaultDir() string {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		base = os.TempDir()
+	}
+	return filepath.Join(base, "shellpilot")
+}
+
+// DefaultSocketPath returns the daemon's socket path, honoring $SHELLPILOT_SOCK
+// so the adapter and a test daemon can agree on a path without a config file.
+func DefaultSocketPath() string {
+	if p := os.Getenv("SHELLPILOT_SOCK"); p != "" {
+		return p
+	}
+	return filepath.Join(DefaultDir(), "daemon.sock")
+}
+
+// DefaultPath is the config file location.
+func DefaultPath() string { return filepath.Join(DefaultDir(), "config.toml") }
+
+// Load reads the config at path, falling back to defaults when the file is
+// absent. Environment variables override the API key so it need not live in the
+// file: SHELLPILOT_API_KEY.
+func Load(path string) (Config, error) {
+	cfg := Default()
+	if path == "" {
+		path = DefaultPath()
+	}
+	data, err := os.ReadFile(path)
+	switch {
+	case os.IsNotExist(err):
+		// No config: keep defaults.
+	case err != nil:
+		return cfg, err
+	default:
+		if err := toml.Unmarshal(data, &cfg); err != nil {
+			return cfg, fmt.Errorf("parse %s: %w", path, err)
+		}
+	}
+	if cfg.Daemon.Socket == "" {
+		cfg.Daemon.Socket = DefaultSocketPath()
+	}
+	if key := os.Getenv("SHELLPILOT_API_KEY"); key != "" {
+		cfg.Provider.APIKey = key
+	}
+	return cfg, nil
+}

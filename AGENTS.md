@@ -94,6 +94,10 @@ feature list" is not a reason.
 - `go test ./...` must pass. `gofmt -l .` must be empty. `go vet ./...` clean.
 - Adapter changes: verify in a real interactive Zsh, not just by reading the
   script. The terminal-rendering behavior is not something unit tests catch.
+  `scripts/pty-smoke.py` does this for the Zsh adapter; run it after any change
+  to `adapter/zsh/shellpilot.zsh`.
+- Model-path changes: run `scripts/mock-provider-smoke.py`, which exercises the
+  daemon → engine → provider → HTTP round trip against a local mock server.
 - When you fix a behavioral bug, add a test at the layer where it lives (engine,
   daemon, provider), and a note in the adapter if it is adapter-specific.
 - Report outcomes honestly: if something is untested or only partially verified,

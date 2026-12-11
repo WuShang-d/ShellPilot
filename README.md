@@ -134,9 +134,15 @@ Ctrl-S` toggles suggestions on/off.
 
 - Capture cwd, current buffer, last command, last exit status.
 - Layer a local rule (`git` → `status`) with an LLM provider behind it.
-- Show inline gray suggestions with no keypress, accept/ignore, cancel stale
+- Show inline gray suggestions (colored via `region_highlight`, truncated to
+  leave room for `RPROMPT`) with no keypress; accept/ignore, cancel stale
   requests, and re-ask so a suggestion converges after you stop typing.
 - Run fully with no model configured, and degrade to a plain shell on any error.
+
+**Known limitation:** enabling ShellPilot alongside another inline-suggestion
+plugin (zsh-autosuggestions, zsh-autocomplete) is not yet safe — all three write
+`POSTDISPLAY` and wrap widgets, and which wins depends on load order. Don't run
+them together yet.
 
 **Verified so far:** unit tests for the engine, daemon, provider, and config;
 the model round-trip through a mock OpenAI-compatible server

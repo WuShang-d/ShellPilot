@@ -34,12 +34,20 @@ re-read the project's purpose in [README.md](README.md).
 3. **Discard stale results.** A suggestion must match the buffer it was
    requested for; otherwise it is dropped. (The adapter does this with a buffer
    snapshot comparison.)
-4. **Treat terminal output and file contents as untrusted.** When output capture
+4. **A suggestion is a suffix, not a whole line.** The adapter can only render
+   text *after* the cursor (POSTDISPLAY); it cannot replace the line in the MVP.
+   So `predict` reduces every candidate to the part that extends the user's
+   input, and stays silent when a reply rewrites the line instead of extending
+   it. Do not make the adapter paste a full command after the cursor — that
+   produces doubled text like `gitstgit status`. If you ever need whole-line
+   rewrites, that is a new rendering mechanism (region_highlight replacement),
+   recorded as its own decision.
+5. **Treat terminal output and file contents as untrusted.** When output capture
    lands (not in the MVP), it must never be able to change permissions or
    execution policy. Never let external data become instructions.
-5. **Do not collect secrets.** No credentials, API keys, passwords, or sensitive
+6. **Do not collect secrets.** No credentials, API keys, passwords, or sensitive
    env vars. API keys come from env or config, never logged.
-6. **The core is shell-agnostic.** Shell-specific behavior lives in
+7. **The core is shell-agnostic.** Shell-specific behavior lives in
    `adapter/<shell>/`. If logic is needed by more than one shell, it belongs in
    `internal/`, not duplicated per adapter.
 

@@ -134,9 +134,17 @@ Ctrl-S` toggles suggestions on/off.
 
 - Capture cwd, current buffer, last command, last exit status.
 - Layer a local rule (`git` → `status`) with an LLM provider behind it.
-- Show inline gray suggestions with no keypress, accept/ignore, debounce by
-  cancelling stale requests, self-heal when you type during a request.
+- Show inline gray suggestions with no keypress, accept/ignore, cancel stale
+  requests, and re-ask so a suggestion converges after you stop typing.
 - Run fully with no model configured, and degrade to a plain shell on any error.
+
+**Verified so far:** unit tests for the engine, daemon, and provider; and the
+Zsh adapter end to end in a real PTY — a paused line gets a suggestion with no
+keypress, rapid typing then pausing converges, and `Ctrl-F` inserts the
+suggestion into the buffer. **Not yet verified:** a real model round-trip in an
+interactive session, and interaction with zsh-syntax-highlighting / oh-my-zsh /
+vi mode (all tests used a clean `zsh -f`-style environment). Treat the scaffold
+as plumbing that works, not as a feature that has been battle-tested.
 
 **Does not** (yet — deliberately):
 

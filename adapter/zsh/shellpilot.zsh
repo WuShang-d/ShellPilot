@@ -32,15 +32,59 @@ typeset -g _SHELLPILOT_ENABLED=1
 
 # ---- context capture -------------------------------------------------------
 
+# Hooks run inside the user's shell, so each must be side-effect free on
+# failure: emulate -L zsh and always return 0, or a mistake here would skip the
+# user's other precmd/preexec hooks.
 _shellpilot_preexec() {
+  emulate -L zsh
   _SHELLPILOT_LAST_CMD="$1"
+  return 0
 }
 _shellpilot_precmd() {
-  _SHELLPILOT_LAST_EXIT=$?
+  emulate -L zsh
+  local exit_status=$?     # capture first: any command below clobbers $?
+  _SHELLPILOT_LAST_EXIT=$exit_status
+  return 0
 }
 autoload -Uz add-zsh-hook 2>/dev/null && {
   add-zsh-hook preexec _shellpilot_preexec
   add-zsh-hook precmd _shellpilot_precmd
+}
+
+# ---- rendering -------------------------------------------------------------
+
+# _shellpilot_render sets POSTDISPLAY to the current suggestion (or clears it)
+# and paints it gray. Two things POSTDISPLAY does not do for us:
+#  - It has no colour. Grey is applied through region_highlight over the range
+#    after BUFFER, tagged memo=shellpilot so zsh-syntax-highlighting (5.9+) can
+#    keep our entry while clearing its own.
+#  - It ignores RPROMPT, so a long suggestion would paint over the right prompt.
+#    Truncate to the columns left over after RPROMPT.
+_shellpilot_render() {
+  POSTDISPLAY=""
+  # Drop our previous highlight entry in every case, so a cleared suggestion
+  # leaves no stale colored region behind.
+  region_highlight=(${region_highlight:#*memo=shellpilot*})
+  [[ -n $_SHELLPILOT_SUGGESTION && $BUFFER == "$_SHELLPILOT_FOR" ]] || return 0
+
+  local text="$_SHELLPILOT_SUGGESTION"
+  local rprompt_width=${(m)#RPROMPT}
+  local avail=$(( ${COLUMNS:-80} - ${#BUFFER} - rprompt_width - 1 ))
+  if (( avail <= 0 )); then
+    return 0
+  fi
+  if (( ${#text} > avail )); then
+    if (( avail == 1 )); then
+      text="…"
+    else
+      text="${text[1,avail-1]}…"
+    fi
+  fi
+
+  POSTDISPLAY="$text"
+  local start=$#BUFFER end=$(( $#BUFFER + $#POSTDISPLAY ))
+  region_highlight+=("$start $end fg=8 memo=shellpilot")
+  return 0
 }
 
 # ---- request lifecycle -----------------------------------------------------
@@ -93,11 +137,10 @@ _shellpilot_on_reply() {
   # Show only if the user has not changed the line since we asked.
   if [[ -n $suggestion && $_SHELLPILOT_CUR == "$_SHELLPILOT_FOR" ]]; then
     _SHELLPILOT_SUGGESTION="$suggestion"
-    POSTDISPLAY="$suggestion"
   else
     _SHELLPILOT_SUGGESTION=""
-    POSTDISPLAY=""
   fi
+  _shellpilot_render
 
   # The line moved on while we were waiting: ask again for the current buffer.
   if [[ $_SHELLPILOT_ENABLED -eq 1 && $#_SHELLPILOT_CUR -gt 0 \
@@ -117,7 +160,7 @@ _shellpilot_pre_redraw() {
   if [[ -z $BUFFER ]]; then
     _SHELLPILOT_SUGGESTION=""
     _SHELLPILOT_FOR=""
-    POSTDISPLAY=""
+    _shellpilot_render
     return
   fi
 
@@ -126,11 +169,7 @@ _shellpilot_pre_redraw() {
     _shellpilot_request
   fi
 
-  if [[ -n $_SHELLPILOT_SUGGESTION && $BUFFER == "$_SHELLPILOT_FOR" ]]; then
-    POSTDISPLAY="$_SHELLPILOT_SUGGESTION"
-  else
-    POSTDISPLAY=""
-  fi
+  _shellpilot_render
 }
 zle -N zle-line-pre-redraw _shellpilot_pre_redraw
 
@@ -145,14 +184,16 @@ _shellpilot_accept() {
         && $CURSOR -eq $#BUFFER ]]; then
     BUFFER="$BUFFER$_SHELLPILOT_SUGGESTION"
     CURSOR=$#BUFFER
-    POSTDISPLAY=""
     _SHELLPILOT_SUGGESTION=""
     # The buffer changed by accepting; drop any suggestion tied to the old one
     # so a late reply cannot flash back, and let the next redraw ask anew.
     _shellpilot_cancel
     _SHELLPILOT_FOR="$BUFFER"
     _SHELLPILOT_CUR="$BUFFER"
-    zle reset-prompt
+    # Repaint the whole edited line so the appended text is visible. Plain
+    # .redisplay does this without re-running pre-redraw (which would ask for a
+    # fresh suggestion for the now-longer line).
+    zle .redisplay
   else
     zle .forward-char
   fi
@@ -169,11 +210,11 @@ _shellpilot_toggle() {
   if [[ $_SHELLPILOT_ENABLED -eq 1 ]]; then
     _SHELLPILOT_ENABLED=0
     _shellpilot_cancel
-    POSTDISPLAY=""
     _SHELLPILOT_SUGGESTION=""
   else
     _SHELLPILOT_ENABLED=1
   fi
+  _shellpilot_render
   zle reset-prompt
 }
 zle -N _shellpilot_toggle

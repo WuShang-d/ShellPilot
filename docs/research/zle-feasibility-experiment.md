@@ -86,6 +86,14 @@ exec {fd}<&- 2>/dev/null                            # 3. 最后关闭 fd
 
 用户快速打字时，请求是为旧 buffer 发起的；回复到达时 buffer 已变，按陈旧规则被丢弃。但 `zle-line-pre-redraw` 只在按键时触发，停手后没有任何东西会补发请求，于是**停手后屏幕上永远是空的**。修复：在 handler 里，若发现当前 buffer 已不同于请求时的 buffer，主动再发一次请求（此时旧 fd 已按陷阱 A 的顺序关闭，再请求不会循环）。这样停手后会收敛到当前 buffer 的建议。此逻辑必须放在「读→移除→关闭」之后、`zle reset-prompt` 之前。
 
+## 后续补测：着色、RPROMPT、hook 安全
+
+在 adapter 打磨阶段又处理了三点（均已实测）：
+
+- **灰字上色**：POSTDISPLAY 本身没有颜色。zsh 也没有 `zle_highlight` 的 `autosuggest` context（设了不报错但无效）。正确做法是 `region_highlight` 在 `#BUFFER` 之后追加 `fg=8`。区间必须带 `memo=shellpilot` 以便（zsh 5.9+）与 zsh-syntax-highlighting 共存，并在每次渲染前先清掉自己那条，避免清空建议后留下过期色块。
+- **RPROMPT**：POSTDISPLAY 不感知 RPROMPT，过长会压掉右提示符。渲染时按 `COLUMNS - #BUFFER - #RPROMPT - 1` 截断，放不下就截尾加省略号。
+- **hook 安全**：`preexec`/`precmd` 里必须 `emulate -L zsh`、先 `local exit=$?`，并始终 `return 0`，否则一个错误会悄悄跳过用户其他插件的钩子。
+
 ## 对 MVP 设计的直接约束
 
 1. **Adapter 用 `zle -F -w` widget 处理器**，不是普通函数处理器。这是「无需按键自动刷新」的前提。

@@ -170,6 +170,9 @@ See [ROADMAP.md](ROADMAP.md) for the phased plan and acceptance criteria.
 - [docs/research/cross-shell-analysis.md](docs/research/cross-shell-analysis.md)
   — what each of zsh/bash/fish/powershell can actually do inline, and where the
   core/adapter line falls
+- [docs/research/zsh-zle-deep-dive.md](docs/research/zsh-zle-deep-dive.md)
+  — independent re-verification of the ZLE mechanism, plus the gotchas
+  (half-line read blocking, plugin coexistence, RPROMPT) that matter later
 - [AGENTS.md](AGENTS.md) — working rules for contributors (human or AI)
 
 ## License

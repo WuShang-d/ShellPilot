@@ -98,6 +98,7 @@ def main() -> int:
         os.write(fd, b"git")
         out = read_for(fd, 1.2)
         checks.append(("pause after 'git' shows 'status'", b"status" in out))
+        checks.append(("suggestion is rendered gray", b"\x1b[90m" in out or b"fg=8" in out))
         os.write(fd, b"\x15")  # kill line
         read_for(fd, 0.3)
 
